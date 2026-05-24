@@ -9,6 +9,7 @@ description = "Scaffold for a LangGraph ReAct agent (course assignment — imple
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
+    "datasets>=2.19.0,<5",
     "langchain-core>=0.3.0,<0.4.0",
     "langchain-openai>=0.2.0,<0.4.0",
     "langgraph>=0.2.0,<0.6.0",

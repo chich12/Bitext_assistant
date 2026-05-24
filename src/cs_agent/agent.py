@@ -1,4 +1,4 @@
-"""LangGraph definition: router node, then ReAct agent (tools list empty until next iteration)."""
+"""LangGraph definition: router node, then ReAct agent with Bitext fetch tools."""
 
 from __future__ import annotations
 
@@ -9,19 +9,23 @@ from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from langgraph.agents import create_agent
+from langchain.agents import create_agent
 
 from cs_agent import config
 from cs_agent.router import RouterDecision, ROUTER_SYSTEM_PROMPT
+from cs_agent.tools import TOOLS
 
-REACT_SYSTEM_NO_TOOLS = """You are a data analyst assistant for the Bitext customer-service dataset.
+REACT_SYSTEM = """You are a data analyst assistant for the Bitext customer-service dataset.
 
-You currently have **no tools** connected (no dataset access). Do **not** invent counts, category lists,
-example rows, or distributions.
+You have tools to read **grounded rows** from the Bitext dataset (`fetch_intent`,
+`fetch_category`). For any factual claim about category/intent text, examples, or patterns in the
+data, **call tools first** instead of guessing.
 
-If the user asks for grounded answers from the data, explain briefly what you would compute once tools
-exist (e.g. filter by intent, aggregate), and ask them to wait for the next iteration.
-Otherwise you may still paraphrase their objective and suggest an analysis plan at a high level."""
+Tools return at most the requested number of rows; if the user needs full-dataset statistics
+(e.g. exact global counts), say that the current tools only return bounded samples unless combined
+with explicit counting logic in a follow-up iteration.
+
+If a tool returns zero matches, say so and suggest nearby labels (e.g. refund-related intents)."""
 
 
 class AgentState(TypedDict):
@@ -46,7 +50,7 @@ def _last_human_text(messages: list[BaseMessage]) -> str:
 
 
 def build_app():
-    """Router → decline (out-of-scope) or `create_react_agent` with **no tools** (sanity-check)."""
+    """Router → decline (out-of-scope) or ReAct agent with Bitext fetch tools."""
     config.require_llm_env()
 
     llm = ChatOpenAI(
@@ -91,8 +95,8 @@ def build_app():
     ) -> dict:
         agent = create_agent(
             llm,
-            tools=[],
-            prompt=REACT_SYSTEM_NO_TOOLS,
+            tools=TOOLS,
+            prompt=REACT_SYSTEM,
         )
 
         messages = state["messages"]

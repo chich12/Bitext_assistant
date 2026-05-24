@@ -1,15 +1,15 @@
-"""CLI: interactive loop for the router-only LangGraph (no tools / ReAct yet)."""
+"""CLI: interactive loop for router + ReAct agent with Bitext tools."""
 
 from __future__ import annotations
 
 from langchain_core.messages import HumanMessage
 
-from cs_agent.graph import build_app
+from cs_agent.agent import build_app
 
 
 def main() -> None:
     app = build_app()
-    print("Router-only graph — type a message (or 'quit').\n")
+    print("Bitext analyst — type a message (or 'quit').\n")
     while True:
         try:
             line = input("you> ").strip()
