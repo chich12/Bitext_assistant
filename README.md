@@ -18,12 +18,12 @@ cp .env.example .env
 python main.py
 ```
 
-**Current iteration:** router-only LangGraph (structured / unstructured / out-of-scope) → polite decline or stub reply. ReAct + tools come next.
+**Current iteration:** router → `create_react_agent` with an **empty tool list** (no grounded dataset calls yet; model is instructed not to invent numbers).
 
 ## Layout
 
 - `src/cs_agent/config.py` — environment variables
-- `src/cs_agent/schemas.py` — `RouterDecision` (router structured output)
-- `src/cs_agent/graph.py` — LangGraph (`router` → `decline` | `stub_downstream`)
+- `src/cs_agent/router.py` — `RouterDecision` + router system prompt
+- `src/cs_agent/graph.py` — LangGraph: `router` → `decline` | `react` (`create_react_agent`, no tools)
 - `src/cs_agent/tools.py` — tool stubs (not used yet)
 - `main.py` — interactive CLI
