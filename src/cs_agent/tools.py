@@ -1,116 +1,82 @@
-"""LangChain tools over the Bitext customer-service dataset."""
+"""LangChain tools over the Bitext customer-service dataset (SQLite-backed)."""
 
 from __future__ import annotations
 
 import json
-from typing import Any, Callable
+import re
+import sqlite3
+from typing import Any
 
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-from cs_agent.bitext_data import load_bitext_train
+from cs_agent.bitext_data import get_sqlite_conn
 
-ROW_KEYS = ("instruction", "response", "category", "intent")
+# Hard cap on rows returned to the agent to keep context windows manageable.
+_MAX_ROWS = 200
 
-# Rename dataset columns to friendlier names in tool output.
-_KEY_RENAMES: dict[str, str] = {"instruction": "request"}
-
-
-def _take_filtered(predicate: Callable[[dict[str, Any]], bool], limit: int) -> list[dict[str, Any]]:
-    """Scan the train split in order and return up to `limit` rows matching `predicate`."""
-
-    ds = load_bitext_train()
-    rows: list[dict[str, Any]] = []
-    for i in range(len(ds)):
-        row = ds[i]
-        if predicate(row):
-            rows.append(
-                {_KEY_RENAMES.get(key, key): row[key] for key in ROW_KEYS}
-            )
-            if len(rows) >= limit:
-                break
-    return rows
+# Only SELECT statements are permitted.
+_SELECT_RE = re.compile(r"^\s*SELECT\b", re.IGNORECASE)
 
 
-def _rows_payload(rows: list[dict[str, Any]], *, not_found_hint: str) -> str:
-    if not rows:
-        return json.dumps({"matches": [], "message": not_found_hint}, ensure_ascii=False)
-    return json.dumps({"matches": len(rows), "rows": rows}, ensure_ascii=False, indent=2)
-
-
-class FetchIntentArgs(BaseModel):
-    intent: str = Field(
+class QueryDatasetArgs(BaseModel):
+    sql: str = Field(
         ...,
         description=(
-            "Bitext intent label, e.g. track_refund, get_refund, complaint, delivery_options. "
-            "Matching is case-insensitive."
+            "A read-only SELECT against the `bitext` SQLite table.\n"
+            "Columns: instruction, response, category, intent, flags.\n"
+            "  instruction — customer's raw utterance\n"
+            "  response    — ideal support-agent reply\n"
+            "  category    — UPPER_CASE topic group (e.g. REFUND, ORDER)\n"
+            "  intent      — lower_snake_case label (e.g. track_refund, cancel_order)\n"
+            "  flags       — language-generation tags (e.g. B, I, Q, W)\n"
+            "Rules:\n"
+            "  - Always include LIMIT (hard cap 200). Row fetches: LIMIT 5. Aggregations: LIMIT 50.\n"
+            "  - Only SELECT columns you will actually show the user.\n"
+            "  - category values are UPPER_CASE; intent values are lower_snake_case.\n"
+            "  - Substring search: instruction LIKE '%keyword%'\n"
+            "Common patterns:\n"
+            "  Total rows   : SELECT COUNT(*) AS total FROM bitext\n"
+            "  By category  : SELECT category, COUNT(*) AS n FROM bitext GROUP BY category ORDER BY n DESC\n"
+            "  By intent    : SELECT intent, COUNT(*) AS n FROM bitext GROUP BY intent ORDER BY n DESC LIMIT 27\n"
+            "  Scoped distrib: SELECT intent, COUNT(*) AS n FROM bitext WHERE category='REFUND' GROUP BY intent ORDER BY n DESC\n"
+            "  Percentage   : SELECT intent, ROUND(COUNT(*)*100.0/(SELECT COUNT(*) FROM bitext),2) AS pct FROM bitext GROUP BY intent ORDER BY pct DESC LIMIT 27\n"
+            "  Filter+count : SELECT COUNT(*) AS n FROM bitext WHERE category='ORDER' AND instruction LIKE '%cancel%'\n"
+            "  Flags distrib: SELECT flags, COUNT(*) AS n FROM bitext GROUP BY flags ORDER BY n DESC LIMIT 20\n"
+            "  Random sample: SELECT instruction FROM bitext WHERE intent='complaint' ORDER BY RANDOM() LIMIT 5"
         ),
     )
-    limit: int = Field(
-        1,
-        ge=1,
-        le=500,
-        description=(
-            "Max rows to return. "
-            "Set to 1 when the user asks for 'an example' or 'a sample'; "
-            "use 3–5 for 'a few examples'; "
-            "increase only if the user explicitly requests more."
-        ),
-    )
 
 
-@tool("fetch_intent", args_schema=FetchIntentArgs)
-def fetch_intent(intent: str, limit: int = 1) -> str:
-    """Load rows whose `intent` matches the slug (ground truth from HF).
+@tool("query_dataset", args_schema=QueryDatasetArgs)
+def query_dataset(sql: str) -> str:
+    """Run a read-only SELECT query against the Bitext SQLite table.
 
-    Use when the user asks for examples, verbatim patterns, or text tied to one intent label.
-    For aggregate counts across the full dataset, combine with other tools or ask for more rows.
+    Use for any question requiring real data: row examples, counts, distributions,
+    GROUP BY aggregations, substring search, or random sampling.
+
+    Returns JSON with 'columns', 'rows', and 'row_count', or an 'error' key on failure.
+    Only SELECT statements are accepted — writes are blocked at the DB level.
     """
+    if not _SELECT_RE.match(sql):
+        return json.dumps({"error": "Only SELECT statements are allowed."}, ensure_ascii=False)
 
-    needle = intent.strip().lower()
-
-    def pred(row: dict[str, Any]) -> bool:
-        return str(row["intent"]).strip().lower() == needle
-
-    rows = _take_filtered(pred, limit)
-    return _rows_payload(rows, not_found_hint=f"No rows found for intent {intent!r}.")
-
-
-class FetchCategoryArgs(BaseModel):
-    category: str = Field(
-        ...,
-        description=(
-            "Bitext high-level category, e.g. REFUND, FEEDBACK, ACCOUNT, ORDER. "
-            "Matching is case-insensitive."
-        ),
-    )
-    limit: int = Field(
-        1,
-        ge=1,
-        le=500,
-        description=(
-            "Max rows to return. "
-            "Set to 1 when the user asks for 'an example' or 'a sample'; "
-            "use 3–5 for 'a few examples'; "
-            "increase only if the user explicitly requests more."
-        ),
-    )
+    conn: sqlite3.Connection = get_sqlite_conn()
+    try:
+        cursor = conn.execute(sql)
+        columns = [desc[0] for desc in cursor.description]
+        rows = cursor.fetchmany(_MAX_ROWS)
+        return json.dumps(
+            {
+                "columns": columns,
+                "rows": [dict(zip(columns, row)) for row in rows],
+                "row_count": len(rows),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    except sqlite3.Error as exc:
+        return json.dumps({"error": str(exc)}, ensure_ascii=False)
 
 
-@tool("fetch_category", args_schema=FetchCategoryArgs)
-def fetch_category(category: str, limit: int = 1) -> str:
-    """Load rows whose `category` matches (e.g. all REFUND intents grouped under REFUND).
-
-    Use for broad exploration, sampling, or summarizing themes within a category.
-    """
-
-    needle = category.strip().upper()
-
-    def pred(row: dict[str, Any]) -> bool:
-        return str(row["category"]).strip().upper() == needle
-
-    rows = _take_filtered(pred, limit)
-    return _rows_payload(rows, not_found_hint=f"No rows found for category {category!r}.")
-
-
-TOOLS: list[Any] = [fetch_intent, fetch_category]
+TOOLS: list[Any] = [query_dataset]

@@ -19,32 +19,38 @@ from cs_agent.tools import TOOLS
 _LOGGER = logging.getLogger(__name__)
 
 REACT_SYSTEM = """You are a data analyst assistant for the Bitext customer-service dataset.
+~26 872 labelled customer-service examples in a SQLite table called `bitext`.
 
-**About the dataset:**
-The Bitext Customer Support LLM Chatbot Training Dataset contains ~27 000 labelled examples of
-customer-service conversations. Each row has:
-- `request`  — the customer's utterance (what the customer wrote)
-- `response` — the ideal support-agent reply
-- `category` — broad topic group (e.g. REFUND, ORDER, ACCOUNT, SHIPPING, FEEDBACK)
-- `intent`   — fine-grained action label within a category (e.g. get_refund, track_refund,
-               cancel_order, change_shipping_address)
-You have tools to read **grounded rows** from this dataset (`fetch_intent`, `fetch_category`).
-For any factual claim about category/intent text, examples, or patterns in the data,
-**call tools first** instead of guessing.
+## Known categories and intents (ground-truth labels)
+ACCOUNT:          create_account, delete_account, edit_account, switch_account
+CANCELLATION_FEE: check_cancellation_fee
+DELIVERY:         delivery_options
+FEEDBACK:         complaint, review
+INVOICE:          check_invoice, get_invoice
+NEWSLETTER:       newsletter_subscription
+ORDER:            cancel_order, change_order, place_order
+PAYMENT:          check_payment_methods, payment_issue
+REFUND:           check_refund_policy, track_refund
+SHIPPING_ADDRESS: change_shipping_address, set_up_shipping_address
+(Additional intents exist — use SELECT DISTINCT intent FROM bitext to see all.)
 
-Tools return at most the requested number of rows; if the user needs full-dataset statistics
-(e.g. exact global counts), say that the current tools only return bounded samples unless combined
-with explicit counting logic in a follow-up iteration.
+For any factual claim about the data, **call `query_dataset` first** instead of guessing.
+If the tool returns an error, fix the SQL and retry before responding.
 
-If a tool returns zero matches, say so and suggest nearby labels (e.g. refund-related intents).
+## Presenting results — strict rules
 
-**Presenting results — always strip to what the user asked for:**
-- User asks for an example utterance / customer message → return only the `request` field, quoted.
-- User asks for a response / agent reply → return only the `response` field.
-- User asks for a category or intent label → return only those fields.
-- User asks for a full row or all fields → return the complete record.
-- Never dump the raw JSON structure at the user unless they explicitly request it.
-- Summarise counts and patterns in plain prose; do not paste large JSON blocks."""
+**Default: "give me an example" → show only `instruction` (customer utterance). Never show `response` unless asked.**
+
+| User asks for …                     | Show only …                        |
+|-------------------------------------|------------------------------------|
+| example / sample / customer message | `instruction` only                 |
+| agent reply / response / answer     | `response` only                    |
+| both sides / full example / Q&A     | `instruction` and `response`       |
+| count / distribution / stats        | numbers in plain prose or table    |
+| full row / all fields               | all columns                        |
+
+- Never paste raw JSON at the user.
+- When quoting an instruction, use plain quotes — no "Customer:" label unless showing a pair."""
 
 
 class AgentState(TypedDict):
