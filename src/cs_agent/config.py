@@ -12,6 +12,8 @@ OPENAI_API_KEY: str | None = os.getenv("OPENAI_API_KEY")
 OPENAI_BASE_URL: str | None = os.getenv("OPENAI_BASE_URL")
 OPENAI_MODEL: str | None = os.getenv("OPENAI_MODEL")
 
+MAX_AGENT_ITERATIONS: int = 12
+
 
 def require_llm_env() -> None:
     """Fail fast with a clear message if Nebius / OpenAI-compatible env is incomplete."""

@@ -9,7 +9,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
-from langgraph.prebuilt import create_react_agent
+from langgraph.agents import create_agent
 
 from cs_agent import config
 from cs_agent.router import RouterDecision, ROUTER_SYSTEM_PROMPT
@@ -71,6 +71,7 @@ def build_app():
         print(f"Router decision: {decision}")
         return {"query_route": decision.route}
 
+
     def decline_node(state: AgentState) -> dict:
         del state
         return {
@@ -88,18 +89,16 @@ def build_app():
         state: AgentState,
         runtime_config: RunnableConfig | None = None,
     ) -> dict:
-        react_app = create_react_agent(
+        agent = create_agent(
             llm,
             tools=[],
             prompt=REACT_SYSTEM_NO_TOOLS,
         )
 
-        MAX_AGENT_ITERATIONS = 12
-
         messages = state["messages"]
         # FIXME: wrap into log/verbose output
         print(f"React node input messages: {messages}")
-        result = react_app.invoke({"messages": messages})
+        result = agent.invoke({"messages": messages})
         return {"messages": result["messages"][len(messages):]}
 
 
