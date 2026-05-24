@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
+from pathlib import Path
 from typing import Annotated, Literal, NotRequired, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -10,11 +12,14 @@ from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langchain.agents import create_agent
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from cs_agent import config
 from cs_agent.callbacks import BitextReactLoggingCallback, log_ai_messages_tool_calls
 from cs_agent.router import RouterDecision, ROUTER_SYSTEM_PROMPT
 from cs_agent.tools import TOOLS
+
+DEFAULT_CHECKPOINTS_DB = str(Path(__file__).resolve().parent.parent.parent / "checkpoints.db")
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,8 +79,14 @@ def _last_human_text(messages: list[BaseMessage]) -> str:
     return ""
 
 
-def build_app():
-    """Router → decline (out-of-scope) or ReAct agent with Bitext fetch tools."""
+def build_app(checkpoints_db: str = DEFAULT_CHECKPOINTS_DB):
+    """Router → decline (out-of-scope) or ReAct agent with Bitext fetch tools.
+
+    Args:
+        checkpoints_db: Path to the SQLite file used for persistent LangGraph
+            checkpoints.  Defaults to ``checkpoints.db`` at the project root.
+            Pass ``:memory:`` to get the old ephemeral behaviour.
+    """
     config.require_llm_env()
 
     llm = ChatOpenAI(
@@ -157,4 +168,6 @@ def build_app():
     )
     graph.add_edge("decline", END)
     graph.add_edge("react", END)
-    return graph.compile()
+
+    memory = SqliteSaver(sqlite3.connect(checkpoints_db, check_same_thread=False))
+    return graph.compile(checkpointer=memory)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import logging
 import os
 
@@ -41,7 +42,28 @@ def _configure_logging() -> None:
         )
 
 
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Bitext Analyst – interactive LangGraph ReAct agent"
+    )
+    parser.add_argument(
+        "--session",
+        default="default",
+        metavar="SESSION_ID",
+        help=(
+            "Conversation session ID.  Reusing the same ID across restarts "
+            "restores the full conversation history from the checkpoint DB "
+            "(default: 'default')."
+        ),
+    )
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = _parse_args()
+    session_id: str = args.session
+    invoke_config = {"configurable": {"thread_id": session_id}}
+
     _configure_logging()
 
     with Status("[banner]Loading dataset…[/banner]", console=console, spinner="dots"):
@@ -49,6 +71,7 @@ def main() -> None:
         app = build_app()
 
     console.print(Rule("[banner]Bitext Analyst[/banner]"))
+    console.print(f"[hint]Session: [bold]{session_id}[/bold]  — restart with the same --session ID to continue this conversation.[/hint]")
     console.print("[hint]Ask anything about the Bitext customer-service dataset. Type 'quit' to exit.[/hint]\n")
 
     while True:
@@ -63,10 +86,21 @@ def main() -> None:
             break
 
         with Status("[assistant]Thinking…[/assistant]", console=console, spinner="dots"):
-            out = app.invoke({"messages": [HumanMessage(content=line)]})
+            # Snapshot how many messages exist before this turn so we can
+            # display only the newly appended messages (avoids reprinting the
+            # full history when restoring a long session).
+            prior_state = app.get_state(invoke_config)
+            prior_count = len(prior_state.values.get("messages", [])) if prior_state.values else 0
+
+            out = app.invoke(
+                {"messages": [HumanMessage(content=line)]},
+                config=invoke_config,
+            )
+
+        new_messages = out["messages"][prior_count:]
 
         # Only surface the final AI text — skip human echoes and raw tool JSON.
-        for m in out["messages"]:
+        for m in new_messages:
             if m.type != "ai":
                 continue
             text = m.content if isinstance(m.content, str) else str(m.content)
@@ -80,8 +114,11 @@ def main() -> None:
                     padding=(1, 2),
                 )
             )
-        console.print()
 
+        for m in new_messages:
+            console.print(m.pretty_print())
+
+        console.print()
 
 if __name__ == "__main__":
     main()
