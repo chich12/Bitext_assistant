@@ -31,7 +31,7 @@ NEWSLETTER:       newsletter_subscription
 ORDER:            cancel_order, change_order, place_order
 PAYMENT:          check_payment_methods, payment_issue
 REFUND:           check_refund_policy, track_refund
-SHIPPING_ADDRESS: change_shipping_address, set_up_shipping_address
+SHIPPING:         change_shipping_address, set_up_shipping_address
 (Additional intents exist — use SELECT DISTINCT intent FROM bitext to see all.)
 
 For any factual claim about the data, **call `query_dataset` first** instead of guessing.
