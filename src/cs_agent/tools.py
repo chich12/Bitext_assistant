@@ -10,7 +10,10 @@ from pydantic import BaseModel, Field
 
 from cs_agent.bitext_data import load_bitext_train
 
-ROW_KEYS = ("instruction", "response", "category", "intent", "flags")
+ROW_KEYS = ("instruction", "response", "category", "intent")
+
+# Rename dataset columns to friendlier names in tool output.
+_KEY_RENAMES: dict[str, str] = {"instruction": "request"}
 
 
 def _take_filtered(predicate: Callable[[dict[str, Any]], bool], limit: int) -> list[dict[str, Any]]:
@@ -21,7 +24,9 @@ def _take_filtered(predicate: Callable[[dict[str, Any]], bool], limit: int) -> l
     for i in range(len(ds)):
         row = ds[i]
         if predicate(row):
-            rows.append({key: row[key] for key in ROW_KEYS})
+            rows.append(
+                {_KEY_RENAMES.get(key, key): row[key] for key in ROW_KEYS}
+            )
             if len(rows) >= limit:
                 break
     return rows
@@ -42,15 +47,20 @@ class FetchIntentArgs(BaseModel):
         ),
     )
     limit: int = Field(
-        10,
+        1,
         ge=1,
         le=500,
-        description="Max rows to return (keep low to fit context windows).",
+        description=(
+            "Max rows to return. "
+            "Set to 1 when the user asks for 'an example' or 'a sample'; "
+            "use 3–5 for 'a few examples'; "
+            "increase only if the user explicitly requests more."
+        ),
     )
 
 
 @tool("fetch_intent", args_schema=FetchIntentArgs)
-def fetch_intent(intent: str, limit: int = 10) -> str:
+def fetch_intent(intent: str, limit: int = 1) -> str:
     """Load rows whose `intent` matches the slug (ground truth from HF).
 
     Use when the user asks for examples, verbatim patterns, or text tied to one intent label.
@@ -74,11 +84,21 @@ class FetchCategoryArgs(BaseModel):
             "Matching is case-insensitive."
         ),
     )
-    limit: int = Field(10, ge=1, le=500, description="Max rows to return.")
+    limit: int = Field(
+        1,
+        ge=1,
+        le=500,
+        description=(
+            "Max rows to return. "
+            "Set to 1 when the user asks for 'an example' or 'a sample'; "
+            "use 3–5 for 'a few examples'; "
+            "increase only if the user explicitly requests more."
+        ),
+    )
 
 
 @tool("fetch_category", args_schema=FetchCategoryArgs)
-def fetch_category(category: str, limit: int = 10) -> str:
+def fetch_category(category: str, limit: int = 1) -> str:
     """Load rows whose `category` matches (e.g. all REFUND intents grouped under REFUND).
 
     Use for broad exploration, sampling, or summarizing themes within a category.
