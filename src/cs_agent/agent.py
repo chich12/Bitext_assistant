@@ -101,11 +101,12 @@ def build_app(checkpoints_db: str = DEFAULT_CHECKPOINTS_DB):
         text = _last_human_text(state["messages"]).strip()
         if not text:
             return {"query_route": "out_of_scope"}
+
+        # Pass recent history (last 10 messages) so the router understands
+        # follow-up turns like "give me 3 more" in context.
+        history = state["messages"][-10:]
         decision: RouterDecision = router_llm.invoke(
-            [
-                SystemMessage(content=ROUTER_SYSTEM_PROMPT),
-                HumanMessage(content=text),
-            ]
+            [SystemMessage(content=ROUTER_SYSTEM_PROMPT), *history]
         )
         _LOGGER.info("router decision: route=%s rationale=%s", decision.route, decision.rationale)
         return {"query_route": decision.route}
