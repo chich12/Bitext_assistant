@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
@@ -16,13 +16,17 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 from cs_agent import config
 from cs_agent.callbacks import BitextReactLoggingCallback, log_ai_messages_tool_calls
+from cs_agent.message_utils import last_human_text
+from cs_agent.profile import extract_profile_facts, format_profile_for_prompt, load_facts_from_file, save_facts_to_file
 from cs_agent.router import RouterDecision, ROUTER_SYSTEM_PROMPT
 from cs_agent.tools import TOOLS
 
 DEFAULT_CHECKPOINTS_DB = str(Path(__file__).resolve().parent.parent.parent / "checkpoints.db")
+DEFAULT_PROFILE_PATH = Path(__file__).resolve().parent.parent.parent / "context.md"
 
 _LOGGER = logging.getLogger(__name__)
 
+# FIXME: review
 REACT_SYSTEM = """You are a data analyst assistant for the Bitext customer-service dataset.
 ~26 872 labelled customer-service examples in a SQLite table called `bitext`.
 
@@ -61,31 +65,22 @@ If the tool returns an error, fix the SQL and retry before responding.
 class AgentState(TypedDict):
     messages: Annotated[list[BaseMessage], add_messages]
     query_route: NotRequired[Literal["structured", "unstructured", "out_of_scope"]]
+    user_profile: NotRequired[list[str]]
 
 
-def _last_human_text(messages: list[BaseMessage]) -> str:
-    for m in reversed(messages):
-        if isinstance(m, HumanMessage):
-            content = m.content
-            if isinstance(content, str):
-                return content
-            if isinstance(content, list):
-                parts: list[str] = []
-                for block in content:
-                    if isinstance(block, dict) and block.get("type") == "text":
-                        parts.append(str(block.get("text", "")))
-                return "\n".join(parts).strip()
-            return str(content)
-    return ""
-
-
-def build_app(checkpoints_db: str = DEFAULT_CHECKPOINTS_DB):
+def build_app(
+    checkpoints_db: str = DEFAULT_CHECKPOINTS_DB,
+    profile_path: Path = DEFAULT_PROFILE_PATH,
+):
     """Router → decline (out-of-scope) or ReAct agent with Bitext fetch tools.
 
     Args:
         checkpoints_db: Path to the SQLite file used for persistent LangGraph
             checkpoints.  Defaults to ``checkpoints.db`` at the project root.
             Pass ``:memory:`` to get the old ephemeral behaviour.
+        profile_path: Path to the markdown file used to persist user profile facts.
+            Defaults to ``context.md`` at the project root.  The file is created
+            automatically on first write.
     """
     config.require_llm_env()
 
@@ -96,9 +91,14 @@ def build_app(checkpoints_db: str = DEFAULT_CHECKPOINTS_DB):
         temperature=0,
     )
 
+    def init_profile_node(state: AgentState) -> dict:
+        if "user_profile" in state:
+            return {}
+        return {"user_profile": load_facts_from_file(profile_path)}
+
     def router_node(state: AgentState) -> dict:
         router_llm = llm.with_structured_output(RouterDecision)
-        text = _last_human_text(state["messages"]).strip()
+        text = last_human_text(state["messages"])
         if not text:
             return {"query_route": "out_of_scope"}
 
@@ -126,10 +126,12 @@ def build_app(checkpoints_db: str = DEFAULT_CHECKPOINTS_DB):
         }
 
     def react_node(state: AgentState) -> dict:
+        facts = state.get("user_profile") or []
+        system_prompt = REACT_SYSTEM + format_profile_for_prompt(facts)
         agent = create_agent(
             llm,
             tools=TOOLS,
-            system_prompt=REACT_SYSTEM,
+            system_prompt=system_prompt,
         )
 
         messages = state["messages"]
@@ -154,21 +156,31 @@ def build_app(checkpoints_db: str = DEFAULT_CHECKPOINTS_DB):
         return {"messages": appended}
 
 
+    def profile_node(state: AgentState) -> dict:
+        existing = state.get("user_profile") or []
+        updated = extract_profile_facts(llm, existing, state["messages"])
+        save_facts_to_file(updated, profile_path)
+        return {"user_profile": updated}
+
     def branch(state: AgentState) -> Literal["decline", "agent"]:
         return "decline" if state.get("query_route") == "out_of_scope" else "agent"
 
     graph = StateGraph(AgentState)
+    graph.add_node("init_profile", init_profile_node)
     graph.add_node("router", router_node)
     graph.add_node("decline", decline_node)
     graph.add_node("react", react_node)
-    graph.add_edge(START, "router")
+    graph.add_node("profile", profile_node)
+    graph.add_edge(START, "init_profile")
+    graph.add_edge("init_profile", "router")
     graph.add_conditional_edges(
         "router",
         branch,
         {"decline": "decline", "agent": "react"},
     )
     graph.add_edge("decline", END)
-    graph.add_edge("react", END)
+    graph.add_edge("react", "profile")
+    graph.add_edge("profile", END)
 
     memory = SqliteSaver(sqlite3.connect(checkpoints_db, check_same_thread=False))
     return graph.compile(checkpointer=memory)
