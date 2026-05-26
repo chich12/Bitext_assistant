@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 
-from cs_agent.tools import query_dataset
+from cs_agent.agent import REACT_SYSTEM
+from cs_agent.tools import QueryDatasetArgs, query_dataset
 
 
 def _rows(payload: str) -> list[dict]:
@@ -84,6 +85,24 @@ def test_complaint_intent_exists(bitext_db) -> None:
         }
     )
     assert _rows(payload)[0]["n"] == 1000
+
+
+def test_prompt_documents_actual_category_intent_pairs() -> None:
+    assert (
+        "ACCOUNT: create_account, delete_account, edit_account, "
+        "recover_password, registration_problems, switch_account"
+    ) in REACT_SYSTEM
+    assert "SHIPPING: change_shipping_address, set_up_shipping_address" in REACT_SYSTEM
+    assert "SHIPPING does not have a complaint intent" in REACT_SYSTEM
+
+
+def test_query_tool_description_lists_label_pairs() -> None:
+    description = QueryDatasetArgs.model_fields["sql"].description
+    assert description is not None
+    assert "Available category/intent pairs" in description
+    assert "FEEDBACK: complaint, review" in description
+    assert "SHIPPING: change_shipping_address, set_up_shipping_address" in description
+    assert "Do not combine category and intent values unless that pair is listed" in description
 
 
 def test_rejects_non_select() -> None:

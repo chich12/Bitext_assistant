@@ -7,3 +7,5 @@ __pycache__/
 .env
 .cs_agent_state/
 test_reports/
+checkpoints.db
+context.md
