@@ -25,12 +25,44 @@ LOG_LEVEL=DEBUG python main.py
 
 Structured logging includes **router rationale**, **`tool_start` / `tool_end`**, summarized **chat model inputs**, and per-step **`AIMessage.tool_calls`** (see `src/cs_agent/callbacks.py`). For streamed lifecycle events instead of callbacks, LangGraph exposes **`CompiledGraph.astream_events()`** (“events API”).
 
+## MCP Server
+
+The FastMCP server exposes safe dataset tools only. It does not expose raw SQL.
+
+Start the server with stdio transport:
+
+```bash
+python -m cs_agent.mcp_server
+```
+
+Available MCP tools:
+
+- `count_rows(category=None, intent=None)` — count examples, optionally filtered.
+- `list_categories()` — list dataset categories.
+- `list_intents(category=None)` — list intents, optionally scoped to a category.
+- `show_examples(n=5, category=None, intent=None)` — show up to 10 labelled examples.
+
+### MCP client smoke test
+
+The repo includes a real MCP client smoke test in `tests/test_mcp_client.py`.
+It starts the server over stdio, lists the exposed tools, and calls `count_rows`.
+
+Run the client test:
+
+```bash
+python -m pytest tests/test_mcp_client.py -q
+```
+
+The test uses `session.call_tool("count_rows", {"category": "REFUND"})`
+and verifies the response contains `"count": 2992`.
+
 ## Layout
 
 - `src/cs_agent/config.py` — environment variables
 - `src/cs_agent/router.py` — `RouterDecision` + router system prompt
 - `src/cs_agent/bitext_data.py` — Hugging Face `datasets` loader (cached)
 - `src/cs_agent/tools.py` — Bitext analysis tools (`TOOLS`)
+- `src/cs_agent/mcp_server.py` — FastMCP dataset server
 - `src/cs_agent/callbacks.py` — structured logging helpers + AIMessage introspection (`BitextReactLoggingCallback`)
 - `src/cs_agent/agent.py` — LangGraph: `router` → `decline` | `react`
 - `main.py` — interactive CLI
