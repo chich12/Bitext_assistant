@@ -23,6 +23,14 @@ python main.py
 LOG_LEVEL=DEBUG python main.py
 ```
 
+### Streamlit UI
+
+LLM credentials still come from `.env`. The sidebar only controls conversation identity (`Session ID` and `User ID`).
+
+```bash
+streamlit run streamlit_app.py
+```
+
 Structured logging includes **router rationale**, **`tool_start` / `tool_end`**, summarized **chat model inputs**, and per-step **`AIMessage.tool_calls`** (see `src/cs_agent/callbacks.py`). For streamed lifecycle events instead of callbacks, LangGraph exposes **`CompiledGraph.astream_events()`** (“events API”).
 
 ## MCP Server
@@ -66,5 +74,6 @@ and verifies the response contains `"count": 2992`.
 - `src/cs_agent/callbacks.py` — structured logging helpers + AIMessage introspection (`BitextReactLoggingCallback`)
 - `src/cs_agent/agent.py` — LangGraph: `router` → `decline` | `react`
 - `main.py` — interactive CLI
+- `streamlit_app.py` — Streamlit chat UI
 
 Also: **`requirements.txt`** (semver ranges matching `pyproject.toml`).
