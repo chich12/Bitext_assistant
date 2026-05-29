@@ -24,8 +24,6 @@ def load_bitext_train() -> Dataset:
     raise ValueError(f"Unexpected DatasetDict splits for {HF_DATASET_ID}: {sorted(raw.keys())}")
 
 
-# FIXME: rename instruction to request
-
 @lru_cache(maxsize=1)
 def get_sqlite_conn() -> sqlite3.Connection:
     """Load Bitext into an in-memory SQLite DB and return a cached connection.

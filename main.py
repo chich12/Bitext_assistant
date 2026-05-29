@@ -115,8 +115,9 @@ def main() -> None:
                 )
             )
 
+        # Reasoning trail: tool calls and observations for the turn.
         for m in new_messages:
-            console.print(m.pretty_print())
+            m.pretty_print()
 
         console.print()
 

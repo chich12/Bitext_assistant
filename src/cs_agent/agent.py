@@ -9,6 +9,7 @@ from typing import Annotated, Literal, NotRequired, TypedDict
 
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 from langchain_openai import ChatOpenAI
+from langgraph.errors import GraphRecursionError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langchain.agents import create_agent
@@ -147,19 +148,27 @@ def build_app(
         messages = state["messages"]
         react_cb = BitextReactLoggingCallback()
         _LOGGER.info("react starting with %s input message(s)", len(messages))
-        for idx, msg in enumerate(messages):
-            content = getattr(msg, "content", "")
-            snippet = content[:200] if isinstance(content, str) else repr(content)[:200]
-            suffix = ("…" if len(content if isinstance(content, str) else repr(content)) > 200 else "")
-            _LOGGER.debug("react.input[%s] type=%s %s%s", idx, type(msg).__name__, snippet, suffix)
 
-        result = agent.invoke(
-            {"messages": messages},
-            config={
-                "callbacks": [react_cb],
-                "recursion_limit": config.MAX_AGENT_ITERATIONS,
-            },
-        )
+        try:
+            result = agent.invoke(
+                {"messages": messages},
+                config={
+                    "callbacks": [react_cb],
+                    "recursion_limit": config.MAX_AGENT_ITERATIONS,
+                },
+            )
+        except GraphRecursionError:
+            _LOGGER.warning("react hit max iterations (%s)", config.MAX_AGENT_ITERATIONS)
+            return {
+                "messages": [
+                    AIMessage(
+                        content=(
+                            "I couldn't finish answering that within my step limit. "
+                            "Please try rephrasing or narrowing your question."
+                        )
+                    )
+                ]
+            }
 
         appended = result["messages"][len(messages) :]
         log_ai_messages_tool_calls(appended, phase="react_append")

@@ -1,4 +1,4 @@
-"""Pydantic models shared across the agent."""
+"""Query router: decision schema and system prompt."""
 
 from __future__ import annotations
 

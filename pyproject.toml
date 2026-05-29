@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cs-analyst-agent"
 version = "0.1.0"
-description = "Scaffold for a LangGraph ReAct agent (course assignment — implement incrementally)"
+description = "LangGraph ReAct agent for analyzing the Bitext customer-service dataset"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
